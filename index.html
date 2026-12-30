@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>墨水屏 64灰 蓝牙推送 (EPD-213)</title>
+<style>
+  :root { --bg:#0f1115; --card:#1a1e26; --border:#2b3240; --accent:#4da3ff; --ok:#2ecc71; --warn:#f39c12; --text:#eef2f7; --sub:#9aa5b5; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; padding:14px; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); max-width:520px; margin-inline:auto; }
+  h1 { font-size:18px; margin:0 0 4px; display:flex; align-items:center; justify-content:space-between; }
+  .badge { font-size:11px; padding:3px 8px; border-radius:99px; background:#252c38; color:var(--sub); font-weight:600; }
+  .badge.on { background:rgba(46,204,113,.18); color:var(--ok); }
+  .sub { font-size:12px; color:var(--sub); margin:0 0 12px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:14px; margin-bottom:12px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  button { flex:1; min-height:42px; border:none; border-radius:10px; font-size:14px; font-weight:600; cursor:pointer; color:#fff; background:#2d3646; transition:opacity .15s, transform .08s; }
+  button:active { transform:scale(0.98); }
+  button.primary { background:var(--accent); color:#071526; }
+  button.ok { background:var(--ok); color:#052010; }
+  button.ghost { background:#232936; color:var(--text); border:1px solid var(--border); font-size:13px; min-height:36px; }
+  button:disabled { opacity:.42; cursor:not-allowed; }
+  .tabs { display:flex; gap:6px; margin-bottom:12px; }
+  .tab { flex:1; text-align:center; padding:8px; border-radius:9px; font-size:13px; font-weight:600; background:#141820; color:var(--sub); border:1px solid var(--border); cursor:pointer; }
+  .tab.active { background:var(--accent); color:#071526; border-color:var(--accent); }
+  .preview-wrap { display:flex; justify-content:center; align-items:center; background:#090b0e; border-radius:12px; padding:12px; border:1px solid var(--border); margin:10px 0; }
+  canvas#preview { width:156px; height:318px; image-rendering:pixelated; border:4px solid #e5e7eb; border-radius:6px; background:#fff; box-shadow:0 8px 24px rgba(0,0,0,.45); }
+  label.ctrl { display:flex; justify-content:space-between; align-items:center; font-size:12px; color:var(--sub); margin:8px 0 3px; }
+  input[type=range] { width:100%; accent-color:var(--accent); }
+  select, textarea { width:100%; background:#12161d; color:var(--text); border:1px solid var(--border); border-radius:9px; padding:9px 10px; font-size:14px; outline:none; }
+  textarea { min-height:92px; resize:vertical; font-family:inherit; }
+  .prog-bg { height:8px; background:#12161d; border-radius:99px; overflow:hidden; margin-top:10px; }
+  .prog-fg { height:100%; width:0%; background:linear-gradient(90deg, var(--accent), var(--ok)); transition:width .12s; }
+  .log { font-family:ui-monospace,monospace; font-size:11px; color:var(--sub); margin-top:8px; min-height:16px; }
+  .hide { display:none; }
+</style>
+</head>
+<body>
+  <h1>
+    <span>EPD-213 蓝牙推送</span>
+    <span id="bleBadge" class="badge">未连接</span>
+  </h1>
+  <p class="sub">2.13" 64灰 CIE L* 校准引擎 · 安卓 Chrome 直连免装 App</p>
+
+  <div class="card">
+    <div class="row">
+      <button id="btnConnect" class="primary">连接蓝牙墨水屏</button>
+      <button id="btnClear" class="ghost" style="flex:0 0 auto;padding:0 14px;" disabled>清白屏</button>
+    </div>
+    <div class="prog-bg"><div id="progBar" class="prog-fg"></div></div>
+    <div id="statusLog" class="log">提示：请用安卓 Chrome / Edge 打开本页，点击上方按钮连接 EPD-213-64G</div>
+  </div>
+
+  <div class="card">
+    <div class="tabs">
+      <div id="tabPhoto" class="tab active">相册推图</div>
+      <div id="tabNote" class="tab">文字便签 (0.6秒)</div>
+    </div>
+
+    <!-- Photo Mode -->
+    <div id="panePhoto">
+      <div class="row" style="margin-bottom:8px;">
+        <button id="btnPick" class="ghost">选择相册图片</button>
+        <button id="btnRot" class="ghost" style="flex:0 0 auto;padding:0 12px;">旋转 90°</button>
+        <button id="btnFit" class="ghost" style="flex:0 0 auto;padding:0 12px;">裁切: 填满</button>
+        <input id="fileIn" type="file" accept="image/*" class="hide">
+      </div>
+
+      <label class="ctrl"><span>刷新模式</span><span id="modeHint">64灰 · ~10秒</span></label>
+      <select id="selMode">
+        <option value="0" selected>64 灰臻彩 (CIE L* 校准 · ~10秒)</option>
+        <option value="1">32 灰极速 (212Hz 严格单调 · ~2.8秒)</option>
+        <option value="2">黑白极速 (零闪局刷 · ~0.6秒)</option>
+      </select>
+
+      <label class="ctrl"><span>对比度</span><span id="vCon">100%</span></label>
+      <input id="rCon" type="range" min="60" max="160" value="100">
+
+      <label class="ctrl"><span>亮度微调</span><span id="vBri">0</span></label>
+      <input id="rBri" type="range" min="-40" max="40" value="0">
+
+      <label class="ctrl"><span>锐化增强</span><span id="vShp">60%</span></label>
+      <input id="rShp" type="range" min="0" max="150" value="60">
+
+      <label class="ctrl">
+        <span>误差扩散抖动 (Dither)</span>
+        <span><input id="chkDither" type="checkbox"> 轻度开启 (18%)</span>
+      </label>
+    </div>
+
+    <!-- Note Mode -->
+    <div id="paneNote" class="hide">
+      <textarea id="noteText" placeholder="输入要推送到墨水屏的文字、待办或歌词...">今天也要开心！
+64灰墨水屏
+蓝牙直连推送成功</textarea>
+      <label class="ctrl"><span>字号</span><span id="vFont">18 px</span></label>
+      <input id="rFont" type="range" min="12" max="28" value="18">
+    </div>
+
+    <div class="preview-wrap">
+      <canvas id="preview" width="104" height="212"></canvas>
+    </div>
+
+    <button id="btnPush" class="ok" style="width:100%;" disabled>推送到墨水屏</button>
+  </div>
+
+<script>
+const NUS_SVC = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
+const NUS_RX  = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
+const NUS_TX  = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
+
+// Exact hardware-calibrated CIE L* table for our 64-gray hybrid engine
+const L_LUT_64 = [100.0, 94.32, 92.35, 88.67, 88.25, 84.91, 84.35, 84.13, 83.24, 83.14, 79.28, 79.0, 76.03, 75.42, 74.58, 73.75, 71.86, 68.61, 68.2, 67.45, 67.36, 67.24, 66.7, 66.28, 64.58, 61.39, 60.65, 57.61, 55.39, 54.6, 53.72, 49.83, 47.33, 44.54, 41.88, 40.6, 39.94, 39.54, 39.39, 38.68, 36.49, 35.16, 34.02, 32.0, 29.89, 29.43, 29.38, 27.25, 23.36, 23.06, 22.47, 22.16, 20.77, 19.83, 19.15, 18.9, 18.69, 12.86, 11.84, 7.49, 6.57, 3.34, 1.37, 0.0];
+const L_LUT_32 = Array.from({length: 32}, (_, i) => 100 - i * (100 / 31));
+
+const W = 104, H = 212;
+let bleDev = null, rxChar = null, txChar = null;
+let waitResolve = null;
+let curTab = "photo";
+let srcImg = null, rotDeg = 0, fitMode = "cover";
+let lastQuant = new Uint8Array(W * H);   // 0..63 or 0..31
+let lastBW = new Uint8Array(2756);       // packed 1-bit MSB first (1=white, 0=black)
+
+const $ = id => document.getElementById(id);
+const pCanvas = $("preview"), pCtx = pCanvas.getContext("2d", { willReadFrequently: true });
+const offC = document.createElement("canvas"); offC.width = W; offC.height = H;
+const offCtx = offC.getContext("2d", { willReadFrequently: true });
+
+function setLog(msg) { $("statusLog").textContent = msg; }
+function setProg(pct) { $("progBar").style.width = Math.max(0, Math.min(100, pct)) + "%"; }
+
+function srgbToLstar(u01) {
+  const u = Math.max(0, Math.min(1, u01));
+  const lin = u <= 0.04045 ? u / 12.92 : Math.pow((u + 0.055) / 1.055, 2.4);
+  const f = lin > 0.008856 ? Math.cbrt(lin) : 7.787 * lin + 16 / 116;
+  return 116 * f - 16;
+}
+
+function unsharp(gray, amount) {
+  if (amount <= 0) return gray;
+  const out = new Float32Array(W * H);
+  const k = amount / 100.0;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      let sum = 0, cnt = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        const ny = y + dy;
+        if (ny < 0 || ny >= H) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx;
+          if (nx < 0 || nx >= W) continue;
+          sum += gray[ny * W + nx]; cnt++;
+        }
+      }
+      const blur = sum / cnt;
+      const v = gray[y * W + x] + k * (gray[y * W + x] - blur);
+      out[y * W + x] = Math.max(0, Math.min(255, v));
+    }
+  }
+  return out;
+}
+
+function nearestLut(L, lut) {
+  let best = 0, bd = 999;
+  for (let i = 0; i < lut.length; i++) {
+    const d = Math.abs(L - lut[i]);
+    if (d < bd) { bd = d; best = i; }
+  }
+  return best;
+}
+
+function renderPreview() {
+  if (curTab === "note") {
+    renderNotePreview();
+    return;
+  }
+  offCtx.fillStyle = "#fff";
+  offCtx.fillRect(0, 0, W, H);
+  if (!srcImg) {
+    // Default placeholder
+    offCtx.fillStyle = "#111";
+    offCtx.font = "bold 14px sans-serif";
+    offCtx.textAlign = "center";
+    offCtx.fillText("请选择图片", W/2, H/2 - 8);
+    offCtx.font = "11px sans-serif";
+    offCtx.fillStyle = "#666";
+    offCtx.fillText("104 × 212 · 64灰", W/2, H/2 + 12);
+  } else {
+    offCtx.save();
+    offCtx.translate(W / 2, H / 2);
+    offCtx.rotate(rotDeg * Math.PI / 180);
+    const swap = (rotDeg % 180) !== 0;
+    const tw = swap ? H : W, th = swap ? W : H;
+    const sr = srcImg.width / srcImg.height, tr = tw / th;
+    let dw, dh;
+    if ((fitMode === "cover" && sr > tr) || (fitMode === "contain" && sr < tr)) {
+      dh = th; dw = dh * sr;
+    } else {
+      dw = tw; dh = dw / sr;
+    }
+    offCtx.drawImage(srcImg, -dw / 2, -dh / 2, dw, dh);
+    offCtx.restore();
+  }
+
+  const id = offCtx.getImageData(0, 0, W, H).data;
+  const con = parseFloat($("rCon").value) / 100.0;
+  const bri = parseFloat($("rBri").value);
+  let gray = new Float32Array(W * H);
+  for (let i = 0; i < W * H; i++) {
+    let g = 0.299 * id[i*4] + 0.587 * id[i*4+1] + 0.114 * id[i*4+2];
+    g = (g - 128) * con + 128 + bri;
+    gray[i] = Math.max(0, Math.min(255, g));
+  }
+  gray = unsharp(gray, parseFloat($("rShp").value));
+
+  const mode = parseInt($("selMode").value, 10);
+  const useDither = $("chkDither").checked;
+  const ditherStr = useDither ? (mode === 2 ? 0.85 : 0.18) : 0.0;
+  const lut = mode === 0 ? L_LUT_64 : (mode === 1 ? L_LUT_32 : [100, 0]);
+
+  const Larr = new Float32Array(W * H);
+  for (let i = 0; i < W * H; i++) Larr[i] = srgbToLstar(gray[i] / 255.0);
+
+  const outImg = pCtx.createImageData(W, H);
+  lastBW.fill(0xFF);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const idx = y * W + x;
+      const oldL = Larr[idx];
+      const q = nearestLut(oldL, lut);
+      const newL = lut[q];
+      lastQuant[idx] = q;
+      if (mode === 2 && q === 1) {
+        // Black pixel -> clear bit
+        lastBW[y * 13 + (x >> 3)] &= ~(0x80 >> (x & 7));
+      }
+      if (ditherStr > 0) {
+        const err = (oldL - newL) * ditherStr;
+        if (x + 1 < W) Larr[idx + 1] += err * 7 / 16;
+        if (y + 1 < H) {
+          if (x > 0) Larr[idx + W - 1] += err * 3 / 16;
+          Larr[idx + W] += err * 5 / 16;
+          if (x + 1 < W) Larr[idx + W + 1] += err * 1 / 16;
+        }
+      }
+      const pv = Math.round(newL * 2.55);
+      outImg.data[idx*4] = pv; outImg.data[idx*4+1] = pv; outImg.data[idx*4+2] = pv; outImg.data[idx*4+3] = 255;
+    }
+  }
+  pCtx.putImageData(outImg, 0, 0);
+}
+
+function renderNotePreview() {
+  const txt = $("noteText").value || "";
+  const fs = parseInt($("rFont").value, 10);
+  offCtx.fillStyle = "#fff";
+  offCtx.fillRect(0, 0, W, H);
+  offCtx.fillStyle = "#000";
+  offCtx.font = `bold ${fs}px sans-serif`;
+  offCtx.textAlign = "left";
+  offCtx.textBaseline = "top";
+
+  const pad = 6, maxW = W - pad * 2, lh = Math.round(fs * 1.32);
+  let y = 8;
+  for (const para of txt.split("\n")) {
+    let line = "";
+    for (const ch of para) {
+      if (offCtx.measureText(line + ch).width > maxW && line.length > 0) {
+        offCtx.fillText(line, pad, y);
+        y += lh; line = ch;
+      } else {
+        line += ch;
+      }
+    }
+    offCtx.fillText(line, pad, y);
+    y += lh;
+  }
+
+  const id = offCtx.getImageData(0, 0, W, H).data;
+  const outImg = pCtx.createImageData(W, H);
+  lastBW.fill(0xFF);
+  for (let py = 0; py < H; py++) {
+    for (let px = 0; px < W; px++) {
+      const i = py * W + px;
+      const g = 0.299 * id[i*4] + 0.587 * id[i*4+1] + 0.114 * id[i*4+2];
+      const isBlack = g < 165;
+      if (isBlack) lastBW[py * 13 + (px >> 3)] &= ~(0x80 >> (px & 7));
+      const v = isBlack ? 0 : 255;
+      outImg.data[i*4] = v; outImg.data[i*4+1] = v; outImg.data[i*4+2] = v; outImg.data[i*4+3] = 255;
+    }
+  }
+  pCtx.putImageData(outImg, 0, 0);
+}
+
+// BLE helpers
+function waitNotify(prefix, timeoutMs = 15000) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { waitResolve = null; reject(new Error("等待设备响应超时: " + prefix)); }, timeoutMs);
+    waitResolve = (line) => {
+      if (line.startsWith(prefix) || line.startsWith("ERR:")) {
+        clearTimeout(timer); waitResolve = null;
+        if (line.startsWith("ERR:")) reject(new Error(line));
+        else resolve(line);
+      }
+    };
+  });
+}
+
+async function writeChunk(u8) {
+  if (rxChar.properties.writeWithoutResponse) {
+    await rxChar.writeValueWithoutResponse(u8);
+  } else {
+    await rxChar.writeValueWithResponse(u8);
+  }
+}
+
+$("btnConnect").onclick = async () => {
+  try {
+    if (!navigator.bluetooth) {
+      alert("当前浏览器不支持 Web Bluetooth！请使用安卓 Chrome 或 Edge 浏览器（并确保在 HTTPS 或 localhost 下打开）。");
+      return;
+    }
+    setLog("正在扫描 EPD-213-64G ...");
+    bleDev = await navigator.bluetooth.requestDevice({
+      filters: [{ namePrefix: "EPD-213" }],
+      optionalServices: [NUS_SVC]
+    });
+    bleDev.addEventListener("gattserverdisconnected", () => {
+      $("bleBadge").textContent = "已断开"; $("bleBadge").classList.remove("on");
+      $("btnPush").disabled = true; $("btnClear").disabled = true;
+      setLog("蓝牙已断开，可点击重新连接");
+    });
+    const server = await bleDev.gatt.connect();
+    const svc = await server.getPrimaryService(NUS_SVC);
+    rxChar = await svc.getCharacteristic(NUS_RX);
+    txChar = await svc.getCharacteristic(NUS_TX);
+    await txChar.startNotifications();
+    txChar.addEventListener("characteristicvaluechanged", e => {
+      const txt = new TextDecoder().decode(e.target.value).trim();
+      if (waitResolve) waitResolve(txt);
+    });
+    $("bleBadge").textContent = "已连接"; $("bleBadge").classList.add("on");
+    $("btnPush").disabled = false; $("btnClear").disabled = false;
+    setLog("已连接 " + bleDev.name + "，随时可以推送！");
+  } catch (e) {
+    setLog("连接失败: " + e.message);
+  }
+};
+
+async function pushPayload(mode, payload) {
+  $("btnPush").disabled = true; $("btnClear").disabled = true;
+  try {
+    const len = payload.length;
+    setProg(2); setLog("初始化传输...");
+    const pReady = waitNotify("READY", 5000);
+    await rxChar.writeValueWithResponse(new Uint8Array([0x01, mode, len & 0xFF, (len >> 8) & 0xFF, (len >> 16) & 0xFF]));
+    await pReady;
+
+    // 180-byte chunks (safe under MTU 247/512; fallback to 19B if needed)
+    let chunkSize = 180;
+    const t0 = performance.now();
+    for (let off = 0; off < len; off += chunkSize) {
+      const end = Math.min(len, off + chunkSize);
+      const pkt = new Uint8Array(1 + (end - off));
+      pkt[0] = 0x02;
+      pkt.set(payload.subarray(off, end), 1);
+      try {
+        await rxChar.writeValueWithResponse(pkt);
+      } catch (err) {
+        if (chunkSize > 19) {
+          chunkSize = 19;
+          off -= chunkSize; // retry at 19B
+          continue;
+        }
+        throw err;
+      }
+      const pct = Math.round((end / len) * 90);
+      setProg(pct);
+      setLog(`蓝牙传输中 ${pct}% (${end}/${len} B)...`);
+    }
+    const txMs = Math.round(performance.now() - t0);
+    setProg(95); setLog(`传输完成 (${txMs} ms)，墨水屏正在刷新...`);
+
+    const pDone = waitNotify("DONE:", 25000);
+    await rxChar.writeValueWithResponse(new Uint8Array([0x03]));
+    const doneMsg = await pDone;
+    const rMs = doneMsg.split(":")[1] || "?";
+    setProg(100);
+    setLog(`推送成功！蓝牙传输 ${txMs} ms + 屏幕刷新 ${rMs} ms`);
+  } catch (e) {
+    setLog("推送出错: " + e.message);
+  } finally {
+    if (bleDev && bleDev.gatt.connected) {
+      $("btnPush").disabled = false; $("btnClear").disabled = false;
+    }
+  }
+}
+
+$("btnPush").onclick = () => {
+  if (curTab === "note") {
+    pushPayload(2, lastBW);
+  } else {
+    const mode = parseInt($("selMode").value, 10);
+    pushPayload(mode, mode === 2 ? lastBW : lastQuant);
+  }
+};
+$("btnClear").onclick = () => pushPayload(3, new Uint8Array(0));
+
+// UI bindings
+$("tabPhoto").onclick = () => { curTab = "photo"; $("tabPhoto").classList.add("active"); $("tabNote").classList.remove("active"); $("panePhoto").classList.remove("hide"); $("paneNote").classList.add("hide"); renderPreview(); };
+$("tabNote").onclick  = () => { curTab = "note";  $("tabNote").classList.add("active");  $("tabPhoto").classList.remove("active"); $("paneNote").classList.remove("hide");  $("panePhoto").classList.add("hide"); renderPreview(); };
+
+$("btnPick").onclick = () => $("fileIn").click();
+$("fileIn").onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const img = new Image();
+  img.onload = () => { srcImg = img; renderPreview(); };
+  img.src = URL.createObjectURL(f);
+};
+$("btnRot").onclick = () => { rotDeg = (rotDeg + 90) % 360; renderPreview(); };
+$("btnFit").onclick = () => { fitMode = fitMode === "cover" ? "contain" : "cover"; $("btnFit").textContent = "裁切: " + (fitMode === "cover" ? "填满" : "完整"); renderPreview(); };
+$("selMode").onchange = () => {
+  const m = $("selMode").value;
+  $("modeHint").textContent = m === "0" ? "64灰 · ~10秒" : (m === "1" ? "32灰 · ~2.8秒" : "黑白 · ~0.6秒");
+  renderPreview();
+};
+$("rCon").oninput = () => { $("vCon").textContent = $("rCon").value + "%"; renderPreview(); };
+$("rBri").oninput = () => { $("vBri").textContent = $("rBri").value; renderPreview(); };
+$("rShp").oninput = () => { $("vShp").textContent = $("rShp").value + "%"; renderPreview(); };
+$("chkDither").onchange = renderPreview;
+$("noteText").oninput = renderPreview;
+$("rFont").oninput = () => { $("vFont").textContent = $("rFont").value + " px"; renderPreview(); };
+
+renderPreview();
+</script>
+</body>
+</html>

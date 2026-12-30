@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>墨水屏 64灰 蓝牙推送 (EPD-213)</title>
 <style>
-  :root { --bg:#0f1115; --card:#1a1e26; --border:#2b3240; --accent:#4da3ff; --ok:#2ecc71; --warn:#f39c12; --text:#eef2f7; --sub:#9aa5b5; }
+  :root { --bg:#0f1115; --card:#1a1e26; --border:#2b3240; --accent:#4da3ff; --ok:#2ecc71; --text:#eef2f7; --sub:#9aa5b5; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   body { margin:0; padding:14px; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); max-width:520px; margin-inline:auto; }
   h1 { font-size:18px; margin:0 0 4px; display:flex; align-items:center; justify-content:space-between; }
@@ -19,12 +19,16 @@
   button.primary { background:var(--accent); color:#071526; }
   button.ok { background:var(--ok); color:#052010; }
   button.ghost { background:#232936; color:var(--text); border:1px solid var(--border); font-size:13px; min-height:36px; }
+  button.pill { flex:1; min-height:32px; font-size:12px; background:#141820; color:var(--sub); border:1px solid var(--border); border-radius:8px; padding:0 6px; }
+  button.pill.active { background:rgba(77,163,255,.18); color:var(--accent); border-color:var(--accent); }
   button:disabled { opacity:.42; cursor:not-allowed; }
   .tabs { display:flex; gap:6px; margin-bottom:12px; }
   .tab { flex:1; text-align:center; padding:8px; border-radius:9px; font-size:13px; font-weight:600; background:#141820; color:var(--sub); border:1px solid var(--border); cursor:pointer; }
   .tab.active { background:var(--accent); color:#071526; border-color:var(--accent); }
-  .preview-wrap { display:flex; justify-content:center; align-items:center; background:#090b0e; border-radius:12px; padding:12px; border:1px solid var(--border); margin:10px 0; }
+  .preview-wrap { display:flex; flex-direction:column; align-items:center; gap:8px; background:#090b0e; border-radius:12px; padding:12px; border:1px solid var(--border); margin:10px 0; }
   canvas#preview { width:156px; height:318px; image-rendering:pixelated; border:4px solid #e5e7eb; border-radius:6px; background:#fff; box-shadow:0 8px 24px rgba(0,0,0,.45); }
+  canvas#hist { width:208px; height:36px; background:#12161d; border-radius:6px; border:1px solid var(--border); }
+  .hist-lbl { font-size:10px; color:var(--sub); width:208px; display:flex; justify-content:space-between; }
   label.ctrl { display:flex; justify-content:space-between; align-items:center; font-size:12px; color:var(--sub); margin:8px 0 3px; }
   input[type=range] { width:100%; accent-color:var(--accent); }
   select, textarea { width:100%; background:#12161d; color:var(--text); border:1px solid var(--border); border-radius:9px; padding:9px 10px; font-size:14px; outline:none; }
@@ -32,6 +36,7 @@
   .prog-bg { height:8px; background:#12161d; border-radius:99px; overflow:hidden; margin-top:10px; }
   .prog-fg { height:100%; width:0%; background:linear-gradient(90deg, var(--accent), var(--ok)); transition:width .12s; }
   .log { font-family:ui-monospace,monospace; font-size:11px; color:var(--sub); margin-top:8px; min-height:16px; }
+  .sec-title { font-size:12px; font-weight:700; color:var(--accent); margin:10px 0 6px; letter-spacing:.3px; }
   .hide { display:none; }
 </style>
 </head>
@@ -40,7 +45,7 @@
     <span>EPD-213 蓝牙推送</span>
     <span id="bleBadge" class="badge">未连接</span>
   </h1>
-  <p class="sub">2.13" 64灰 CIE L* 校准引擎 · 安卓 Chrome 直连免装 App</p>
+  <p class="sub">2.13" 64灰 CIE L* 校准 + 亮度重映射 · 安卓 Chrome 直连</p>
 
   <div class="card">
     <div class="row">
@@ -48,7 +53,7 @@
       <button id="btnClear" class="ghost" style="flex:0 0 auto;padding:0 14px;" disabled>清白屏</button>
     </div>
     <div class="prog-bg"><div id="progBar" class="prog-fg"></div></div>
-    <div id="statusLog" class="log">提示：请用安卓 Chrome / Edge 打开本页，点击上方按钮连接 EPD-213-64G</div>
+    <div id="statusLog" class="log">提示：请用安卓 Chrome / Edge 打开，点击上方按钮连接 EPD-213-64G</div>
   </div>
 
   <div class="card">
@@ -73,18 +78,34 @@
         <option value="2">黑白极速 (零闪局刷 · ~0.6秒)</option>
       </select>
 
-      <label class="ctrl"><span>对比度</span><span id="vCon">100%</span></label>
-      <input id="rCon" type="range" min="60" max="160" value="100">
-
-      <label class="ctrl"><span>亮度微调</span><span id="vBri">0</span></label>
-      <input id="rBri" type="range" min="-40" max="40" value="0">
-
-      <label class="ctrl"><span>锐化增强</span><span id="vShp">60%</span></label>
-      <input id="rShp" type="range" min="0" max="150" value="60">
+      <div class="sec-title">亮度重映射 (解决墨水屏对比度不足)</div>
+      <div class="row" style="margin-bottom:6px;">
+        <button class="pill" data-preset="raw">原图直出</button>
+        <button class="pill active" data-preset="anime">动漫通透</button>
+        <button class="pill" data-preset="photo">照片增强</button>
+        <button class="pill" data-preset="punch">高反差</button>
+      </div>
 
       <label class="ctrl">
-        <span>误差扩散抖动 (Dither)</span>
-        <span><input id="chkDither" type="checkbox"> 轻度开启 (18%)</span>
+        <span>自动色阶拉伸 (黑/白端铺满)</span>
+        <span><input id="chkAuto" type="checkbox" checked> 开启</span>
+      </label>
+
+      <label class="ctrl"><span>亮度重分布 (直方图均衡强度)</span><span id="vEq">30%</span></label>
+      <input id="rEq" type="range" min="0" max="100" value="30">
+
+      <label class="ctrl"><span>S 曲线中灰反差</span><span id="vScurve">25%</span></label>
+      <input id="rScurve" type="range" min="0" max="100" value="25">
+
+      <label class="ctrl"><span>伽马 Gamma (小=提亮暗部 / 大=压深)</span><span id="vGamma">1.00</span></label>
+      <input id="rGamma" type="range" min="50" max="180" value="100">
+
+      <label class="ctrl"><span>锐化增强</span><span id="vShp">65%</span></label>
+      <input id="rShp" type="range" min="0" max="150" value="65">
+
+      <label class="ctrl">
+        <span>轻度抖动 (Dither)</span>
+        <span><input id="chkDither" type="checkbox"> 开启 (18%)</span>
       </label>
     </div>
 
@@ -99,6 +120,8 @@
 
     <div class="preview-wrap">
       <canvas id="preview" width="104" height="212"></canvas>
+      <canvas id="hist" width="208" height="36"></canvas>
+      <div class="hist-lbl"><span>深黑 (0)</span><span>重映射后亮度分布</span><span>纸白 (100)</span></div>
     </div>
 
     <button id="btnPush" class="ok" style="width:100%;" disabled>推送到墨水屏</button>
@@ -109,20 +132,20 @@ const NUS_SVC = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
 const NUS_RX  = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
 const NUS_TX  = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
 
-// Exact hardware-calibrated CIE L* table for our 64-gray hybrid engine
 const L_LUT_64 = [100.0, 94.32, 92.35, 88.67, 88.25, 84.91, 84.35, 84.13, 83.24, 83.14, 79.28, 79.0, 76.03, 75.42, 74.58, 73.75, 71.86, 68.61, 68.2, 67.45, 67.36, 67.24, 66.7, 66.28, 64.58, 61.39, 60.65, 57.61, 55.39, 54.6, 53.72, 49.83, 47.33, 44.54, 41.88, 40.6, 39.94, 39.54, 39.39, 38.68, 36.49, 35.16, 34.02, 32.0, 29.89, 29.43, 29.38, 27.25, 23.36, 23.06, 22.47, 22.16, 20.77, 19.83, 19.15, 18.9, 18.69, 12.86, 11.84, 7.49, 6.57, 3.34, 1.37, 0.0];
 const L_LUT_32 = Array.from({length: 32}, (_, i) => 100 - i * (100 / 31));
 
-const W = 104, H = 212;
+const W = 104, H = 212, N = W * H;
 let bleDev = null, rxChar = null, txChar = null;
 let waitResolve = null;
 let curTab = "photo";
 let srcImg = null, rotDeg = 0, fitMode = "cover";
-let lastQuant = new Uint8Array(W * H);   // 0..63 or 0..31
-let lastBW = new Uint8Array(2756);       // packed 1-bit MSB first (1=white, 0=black)
+let lastQuant = new Uint8Array(N);
+let lastBW = new Uint8Array(2756);
 
 const $ = id => document.getElementById(id);
 const pCanvas = $("preview"), pCtx = pCanvas.getContext("2d", { willReadFrequently: true });
+const hCanvas = $("hist"), hCtx = hCanvas.getContext("2d");
 const offC = document.createElement("canvas"); offC.width = W; offC.height = H;
 const offCtx = offC.getContext("2d", { willReadFrequently: true });
 
@@ -136,9 +159,76 @@ function srgbToLstar(u01) {
   return 116 * f - 16;
 }
 
+// Luminance Remapping Pipeline:
+// 1) Optional Percentile Auto-Levels (2%..98% -> 0..255)
+// 2) Clipped-CDF Histogram Redistribution (blends original with equalized distribution!)
+// 3) S-Curve Midtone Contrast + Gamma
+function remapLuminance(gray) {
+  const out = new Float32Array(N);
+  // Step 1: Auto-Levels (percentile stretch)
+  let lo = 0, hi = 255;
+  if ($("chkAuto").checked) {
+    const hist0 = new Int32Array(256);
+    for (let i = 0; i < N; i++) hist0[Math.max(0, Math.min(255, Math.round(gray[i])))]++;
+    const clipLo = Math.floor(N * 0.015), clipHi = Math.floor(N * 0.985);
+    let acc = 0;
+    for (let b = 0; b < 256; b++) { acc += hist0[b]; if (acc >= clipLo) { lo = b; break; } }
+    acc = 0;
+    for (let b = 0; b < 256; b++) { acc += hist0[b]; if (acc >= clipHi) { hi = b; break; } }
+    if (hi - lo < 24) { lo = 0; hi = 255; }
+  }
+  const span = Math.max(1, hi - lo);
+  for (let i = 0; i < N; i++) {
+    out[i] = Math.max(0, Math.min(255, ((gray[i] - lo) / span) * 255));
+  }
+
+  // Step 2: Clipped-CDF Histogram Redistribution (prevents over-amplifying flat white/black areas!)
+  const eqStrength = parseFloat($("rEq").value) / 100.0;
+  if (eqStrength > 0.001) {
+    const hist = new Float32Array(256);
+    for (let i = 0; i < N; i++) hist[Math.round(out[i])]++;
+    // Clip tall spikes (CLAHE-style clip limit = 3.5x average bin) so white backgrounds don't turn gray!
+    const clipLim = (N / 256.0) * 3.5;
+    let excess = 0;
+    for (let b = 0; b < 256; b++) {
+      if (hist[b] > clipLim) { excess += hist[b] - clipLim; hist[b] = clipLim; }
+    }
+    const addEach = excess / 256.0;
+    const cdf = new Float32Array(256);
+    let run = 0;
+    for (let b = 0; b < 256; b++) { run += hist[b] + addEach; cdf[b] = run; }
+    const cdfMin = cdf[0], cdfSpan = Math.max(1, cdf[255] - cdfMin);
+    const mapLut = new Float32Array(256);
+    for (let b = 0; b < 256; b++) {
+      const eqVal = ((cdf[b] - cdfMin) / cdfSpan) * 255.0;
+      mapLut[b] = b * (1 - eqStrength) + eqVal * eqStrength;
+    }
+    for (let i = 0; i < N; i++) out[i] = mapLut[Math.round(out[i])];
+  }
+
+  // Step 3: S-Curve Midtone Contrast + Gamma
+  const sAmt = parseFloat($("rScurve").value) / 100.0;
+  const gamma = parseFloat($("rGamma").value) / 100.0;
+  const k = 1.0 + sAmt * 4.5; // steepness
+  const s0 = 1 / (1 + Math.exp(k * 0.5));
+  const s1 = 1 / (1 + Math.exp(-k * 0.5));
+  for (let i = 0; i < N; i++) {
+    let u = out[i] / 255.0;
+    if (sAmt > 0.001) {
+      const su = (1 / (1 + Math.exp(-k * (u - 0.5))) - s0) / (s1 - s0);
+      u = u * (1 - sAmt) + su * sAmt;
+    }
+    if (Math.abs(gamma - 1.0) > 0.005) {
+      u = Math.pow(Math.max(0, Math.min(1, u)), gamma);
+    }
+    out[i] = Math.max(0, Math.min(255, u * 255.0));
+  }
+  return out;
+}
+
 function unsharp(gray, amount) {
   if (amount <= 0) return gray;
-  const out = new Float32Array(W * H);
+  const out = new Float32Array(N);
   const k = amount / 100.0;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
@@ -153,8 +243,7 @@ function unsharp(gray, amount) {
         }
       }
       const blur = sum / cnt;
-      const v = gray[y * W + x] + k * (gray[y * W + x] - blur);
-      out[y * W + x] = Math.max(0, Math.min(255, v));
+      out[y * W + x] = Math.max(0, Math.min(255, gray[y * W + x] + k * (gray[y * W + x] - blur)));
     }
   }
   return out;
@@ -169,21 +258,32 @@ function nearestLut(L, lut) {
   return best;
 }
 
-function renderPreview() {
-  if (curTab === "note") {
-    renderNotePreview();
-    return;
+function drawHistogram(Larr) {
+  const bins = new Int32Array(52);
+  let mx = 1;
+  for (let i = 0; i < N; i++) {
+    const b = Math.max(0, Math.min(51, Math.floor((Larr[i] / 100.0) * 52)));
+    bins[b]++;
+    if (bins[b] > mx) mx = bins[b];
   }
+  hCtx.clearRect(0, 0, 208, 36);
+  for (let b = 0; b < 52; b++) {
+    // Log-compressed height so both small & large peaks are visible
+    const h = Math.round((Math.log1p(bins[b]) / Math.log1p(mx)) * 32);
+    const shade = Math.round((b / 51) * 200 + 55);
+    hCtx.fillStyle = `rgb(${shade},${shade},${shade})`;
+    hCtx.fillRect(b * 4, 36 - h, 3, h);
+  }
+}
+
+function renderPreview() {
+  if (curTab === "note") { renderNotePreview(); return; }
   offCtx.fillStyle = "#fff";
   offCtx.fillRect(0, 0, W, H);
   if (!srcImg) {
-    // Default placeholder
-    offCtx.fillStyle = "#111";
-    offCtx.font = "bold 14px sans-serif";
-    offCtx.textAlign = "center";
+    offCtx.fillStyle = "#111"; offCtx.font = "bold 14px sans-serif"; offCtx.textAlign = "center";
     offCtx.fillText("请选择图片", W/2, H/2 - 8);
-    offCtx.font = "11px sans-serif";
-    offCtx.fillStyle = "#666";
+    offCtx.font = "11px sans-serif"; offCtx.fillStyle = "#666";
     offCtx.fillText("104 × 212 · 64灰", W/2, H/2 + 12);
   } else {
     offCtx.save();
@@ -193,33 +293,31 @@ function renderPreview() {
     const tw = swap ? H : W, th = swap ? W : H;
     const sr = srcImg.width / srcImg.height, tr = tw / th;
     let dw, dh;
-    if ((fitMode === "cover" && sr > tr) || (fitMode === "contain" && sr < tr)) {
-      dh = th; dw = dh * sr;
-    } else {
-      dw = tw; dh = dw / sr;
-    }
+    if ((fitMode === "cover" && sr > tr) || (fitMode === "contain" && sr < tr)) { dh = th; dw = dh * sr; }
+    else { dw = tw; dh = dw / sr; }
     offCtx.drawImage(srcImg, -dw / 2, -dh / 2, dw, dh);
     offCtx.restore();
   }
 
   const id = offCtx.getImageData(0, 0, W, H).data;
-  const con = parseFloat($("rCon").value) / 100.0;
-  const bri = parseFloat($("rBri").value);
-  let gray = new Float32Array(W * H);
-  for (let i = 0; i < W * H; i++) {
-    let g = 0.299 * id[i*4] + 0.587 * id[i*4+1] + 0.114 * id[i*4+2];
-    g = (g - 128) * con + 128 + bri;
-    gray[i] = Math.max(0, Math.min(255, g));
+  let gray = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    gray[i] = 0.299 * id[i*4] + 0.587 * id[i*4+1] + 0.114 * id[i*4+2];
   }
-  gray = unsharp(gray, parseFloat($("rShp").value));
+
+  if (srcImg) {
+    gray = remapLuminance(gray);
+    gray = unsharp(gray, parseFloat($("rShp").value));
+  }
 
   const mode = parseInt($("selMode").value, 10);
   const useDither = $("chkDither").checked;
   const ditherStr = useDither ? (mode === 2 ? 0.85 : 0.18) : 0.0;
   const lut = mode === 0 ? L_LUT_64 : (mode === 1 ? L_LUT_32 : [100, 0]);
 
-  const Larr = new Float32Array(W * H);
-  for (let i = 0; i < W * H; i++) Larr[i] = srgbToLstar(gray[i] / 255.0);
+  const Larr = new Float32Array(N);
+  for (let i = 0; i < N; i++) Larr[i] = srgbToLstar(gray[i] / 255.0);
+  drawHistogram(Larr);
 
   const outImg = pCtx.createImageData(W, H);
   lastBW.fill(0xFF);
@@ -230,10 +328,7 @@ function renderPreview() {
       const q = nearestLut(oldL, lut);
       const newL = lut[q];
       lastQuant[idx] = q;
-      if (mode === 2 && q === 1) {
-        // Black pixel -> clear bit
-        lastBW[y * 13 + (x >> 3)] &= ~(0x80 >> (x & 7));
-      }
+      if (mode === 2 && q === 1) lastBW[y * 13 + (x >> 3)] &= ~(0x80 >> (x & 7));
       if (ditherStr > 0) {
         const err = (oldL - newL) * ditherStr;
         if (x + 1 < W) Larr[idx + 1] += err * 7 / 16;
@@ -253,29 +348,19 @@ function renderPreview() {
 function renderNotePreview() {
   const txt = $("noteText").value || "";
   const fs = parseInt($("rFont").value, 10);
-  offCtx.fillStyle = "#fff";
-  offCtx.fillRect(0, 0, W, H);
-  offCtx.fillStyle = "#000";
-  offCtx.font = `bold ${fs}px sans-serif`;
-  offCtx.textAlign = "left";
-  offCtx.textBaseline = "top";
-
+  offCtx.fillStyle = "#fff"; offCtx.fillRect(0, 0, W, H);
+  offCtx.fillStyle = "#000"; offCtx.font = `bold ${fs}px sans-serif`;
+  offCtx.textAlign = "left"; offCtx.textBaseline = "top";
   const pad = 6, maxW = W - pad * 2, lh = Math.round(fs * 1.32);
   let y = 8;
   for (const para of txt.split("\n")) {
     let line = "";
     for (const ch of para) {
-      if (offCtx.measureText(line + ch).width > maxW && line.length > 0) {
-        offCtx.fillText(line, pad, y);
-        y += lh; line = ch;
-      } else {
-        line += ch;
-      }
+      if (offCtx.measureText(line + ch).width > maxW && line.length > 0) { offCtx.fillText(line, pad, y); y += lh; line = ch; }
+      else line += ch;
     }
-    offCtx.fillText(line, pad, y);
-    y += lh;
+    offCtx.fillText(line, pad, y); y += lh;
   }
-
   const id = offCtx.getImageData(0, 0, W, H).data;
   const outImg = pCtx.createImageData(W, H);
   lastBW.fill(0xFF);
@@ -292,6 +377,25 @@ function renderNotePreview() {
   pCtx.putImageData(outImg, 0, 0);
 }
 
+// Presets
+const PRESETS = {
+  raw:   { auto: false, eq: 0,  sc: 0,  gm: 100, shp: 30 },
+  anime: { auto: true,  eq: 30, sc: 25, gm: 100, shp: 65 },
+  photo: { auto: true,  eq: 55, sc: 40, gm: 95,  shp: 80 },
+  punch: { auto: true,  eq: 75, sc: 65, gm: 110, shp: 95 },
+};
+function applyPreset(name) {
+  const p = PRESETS[name]; if (!p) return;
+  $("chkAuto").checked = p.auto;
+  $("rEq").value = p.eq; $("vEq").textContent = p.eq + "%";
+  $("rScurve").value = p.sc; $("vScurve").textContent = p.sc + "%";
+  $("rGamma").value = p.gm; $("vGamma").textContent = (p.gm / 100).toFixed(2);
+  $("rShp").value = p.shp; $("vShp").textContent = p.shp + "%";
+  document.querySelectorAll("button.pill").forEach(b => b.classList.toggle("active", b.dataset.preset === name));
+  renderPreview();
+}
+document.querySelectorAll("button.pill").forEach(b => b.onclick = () => applyPreset(b.dataset.preset));
+
 // BLE helpers
 function waitNotify(prefix, timeoutMs = 15000) {
   return new Promise((resolve, reject) => {
@@ -306,25 +410,11 @@ function waitNotify(prefix, timeoutMs = 15000) {
   });
 }
 
-async function writeChunk(u8) {
-  if (rxChar.properties.writeWithoutResponse) {
-    await rxChar.writeValueWithoutResponse(u8);
-  } else {
-    await rxChar.writeValueWithResponse(u8);
-  }
-}
-
 $("btnConnect").onclick = async () => {
   try {
-    if (!navigator.bluetooth) {
-      alert("当前浏览器不支持 Web Bluetooth！请使用安卓 Chrome 或 Edge 浏览器（并确保在 HTTPS 或 localhost 下打开）。");
-      return;
-    }
+    if (!navigator.bluetooth) { alert("请使用安卓 Chrome 或 Edge 浏览器打开本页！"); return; }
     setLog("正在扫描 EPD-213-64G ...");
-    bleDev = await navigator.bluetooth.requestDevice({
-      filters: [{ namePrefix: "EPD-213" }],
-      optionalServices: [NUS_SVC]
-    });
+    bleDev = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: "EPD-213" }], optionalServices: [NUS_SVC] });
     bleDev.addEventListener("gattserverdisconnected", () => {
       $("bleBadge").textContent = "已断开"; $("bleBadge").classList.remove("on");
       $("btnPush").disabled = true; $("btnClear").disabled = true;
@@ -342,9 +432,7 @@ $("btnConnect").onclick = async () => {
     $("bleBadge").textContent = "已连接"; $("bleBadge").classList.add("on");
     $("btnPush").disabled = false; $("btnClear").disabled = false;
     setLog("已连接 " + bleDev.name + "，随时可以推送！");
-  } catch (e) {
-    setLog("连接失败: " + e.message);
-  }
+  } catch (e) { setLog("连接失败: " + e.message); }
 };
 
 async function pushPayload(mode, payload) {
@@ -355,67 +443,43 @@ async function pushPayload(mode, payload) {
     const pReady = waitNotify("READY", 5000);
     await rxChar.writeValueWithResponse(new Uint8Array([0x01, mode, len & 0xFF, (len >> 8) & 0xFF, (len >> 16) & 0xFF]));
     await pReady;
-
-    // 180-byte chunks (safe under MTU 247/512; fallback to 19B if needed)
     let chunkSize = 180;
     const t0 = performance.now();
     for (let off = 0; off < len; off += chunkSize) {
       const end = Math.min(len, off + chunkSize);
       const pkt = new Uint8Array(1 + (end - off));
-      pkt[0] = 0x02;
-      pkt.set(payload.subarray(off, end), 1);
-      try {
-        await rxChar.writeValueWithResponse(pkt);
-      } catch (err) {
-        if (chunkSize > 19) {
-          chunkSize = 19;
-          off -= chunkSize; // retry at 19B
-          continue;
-        }
+      pkt[0] = 0x02; pkt.set(payload.subarray(off, end), 1);
+      try { await rxChar.writeValueWithResponse(pkt); }
+      catch (err) {
+        if (chunkSize > 19) { chunkSize = 19; off -= chunkSize; continue; }
         throw err;
       }
       const pct = Math.round((end / len) * 90);
-      setProg(pct);
-      setLog(`蓝牙传输中 ${pct}% (${end}/${len} B)...`);
+      setProg(pct); setLog(`蓝牙传输中 ${pct}% (${end}/${len} B)...`);
     }
     const txMs = Math.round(performance.now() - t0);
     setProg(95); setLog(`传输完成 (${txMs} ms)，墨水屏正在刷新...`);
-
     const pDone = waitNotify("DONE:", 25000);
     await rxChar.writeValueWithResponse(new Uint8Array([0x03]));
     const doneMsg = await pDone;
-    const rMs = doneMsg.split(":")[1] || "?";
     setProg(100);
-    setLog(`推送成功！蓝牙传输 ${txMs} ms + 屏幕刷新 ${rMs} ms`);
-  } catch (e) {
-    setLog("推送出错: " + e.message);
-  } finally {
-    if (bleDev && bleDev.gatt.connected) {
-      $("btnPush").disabled = false; $("btnClear").disabled = false;
-    }
-  }
+    setLog(`推送成功！蓝牙传输 ${txMs} ms + 屏幕刷新 ${doneMsg.split(":")[1] || "?"} ms`);
+  } catch (e) { setLog("推送出错: " + e.message); }
+  finally { if (bleDev && bleDev.gatt.connected) { $("btnPush").disabled = false; $("btnClear").disabled = false; } }
 }
 
 $("btnPush").onclick = () => {
-  if (curTab === "note") {
-    pushPayload(2, lastBW);
-  } else {
-    const mode = parseInt($("selMode").value, 10);
-    pushPayload(mode, mode === 2 ? lastBW : lastQuant);
-  }
+  if (curTab === "note") pushPayload(2, lastBW);
+  else { const m = parseInt($("selMode").value, 10); pushPayload(m, m === 2 ? lastBW : lastQuant); }
 };
 $("btnClear").onclick = () => pushPayload(3, new Uint8Array(0));
 
-// UI bindings
 $("tabPhoto").onclick = () => { curTab = "photo"; $("tabPhoto").classList.add("active"); $("tabNote").classList.remove("active"); $("panePhoto").classList.remove("hide"); $("paneNote").classList.add("hide"); renderPreview(); };
 $("tabNote").onclick  = () => { curTab = "note";  $("tabNote").classList.add("active");  $("tabPhoto").classList.remove("active"); $("paneNote").classList.remove("hide");  $("panePhoto").classList.add("hide"); renderPreview(); };
-
 $("btnPick").onclick = () => $("fileIn").click();
 $("fileIn").onchange = e => {
   const f = e.target.files[0]; if (!f) return;
-  const img = new Image();
-  img.onload = () => { srcImg = img; renderPreview(); };
-  img.src = URL.createObjectURL(f);
+  const img = new Image(); img.onload = () => { srcImg = img; renderPreview(); }; img.src = URL.createObjectURL(f);
 };
 $("btnRot").onclick = () => { rotDeg = (rotDeg + 90) % 360; renderPreview(); };
 $("btnFit").onclick = () => { fitMode = fitMode === "cover" ? "contain" : "cover"; $("btnFit").textContent = "裁切: " + (fitMode === "cover" ? "填满" : "完整"); renderPreview(); };
@@ -424,9 +488,12 @@ $("selMode").onchange = () => {
   $("modeHint").textContent = m === "0" ? "64灰 · ~10秒" : (m === "1" ? "32灰 · ~2.8秒" : "黑白 · ~0.6秒");
   renderPreview();
 };
-$("rCon").oninput = () => { $("vCon").textContent = $("rCon").value + "%"; renderPreview(); };
-$("rBri").oninput = () => { $("vBri").textContent = $("rBri").value; renderPreview(); };
-$("rShp").oninput = () => { $("vShp").textContent = $("rShp").value + "%"; renderPreview(); };
+function clearPresetActive() { document.querySelectorAll("button.pill").forEach(b => b.classList.remove("active")); }
+$("chkAuto").onchange = () => { clearPresetActive(); renderPreview(); };
+$("rEq").oninput = () => { clearPresetActive(); $("vEq").textContent = $("rEq").value + "%"; renderPreview(); };
+$("rScurve").oninput = () => { clearPresetActive(); $("vScurve").textContent = $("rScurve").value + "%"; renderPreview(); };
+$("rGamma").oninput = () => { clearPresetActive(); $("vGamma").textContent = ($("rGamma").value / 100).toFixed(2); renderPreview(); };
+$("rShp").oninput = () => { clearPresetActive(); $("vShp").textContent = $("rShp").value + "%"; renderPreview(); };
 $("chkDither").onchange = renderPreview;
 $("noteText").oninput = renderPreview;
 $("rFont").oninput = () => { $("vFont").textContent = $("rFont").value + " px"; renderPreview(); };
